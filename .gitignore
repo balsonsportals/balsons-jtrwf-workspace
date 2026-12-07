@@ -1,0 +1,15 @@
+# OS & Google Drive metadata
+desktop.ini
+Thumbs.db
+.DS_Store
+
+# Credentials & local auth tokens (never commit per security spec)
+.clasprc.json
+.env
+.env.*
+*.pem
+*.key
+
+# Dependencies & logs
+node_modules/
+*.log
