@@ -1,6 +1,7 @@
 /**
  * scripts/sync-gas-ui.js
- * Bundles app/ into gas/ui_*.html so Apps Script HTML Service uses the exact same frontend source.
+ * Bundles app/ (including inline base64 official BALSONS logo) into gas/ui_*.html
+ * so Apps Script HTML Service renders identically to local static preview.
  */
 const fs = require('fs');
 const path = require('path');
@@ -15,6 +16,13 @@ const offlineStore = fs.readFileSync(path.join(appDir, 'offline-store.js'), 'utf
 const components = fs.readFileSync(path.join(appDir, 'components.js'), 'utf8');
 const appJs = fs.readFileSync(path.join(appDir, 'app.js'), 'utf8');
 let indexHtml = fs.readFileSync(path.join(appDir, 'index.html'), 'utf8');
+
+// Inline official BALSONS logo PNG for Apps Script HtmlService compatibility
+const logoPath = path.join(appDir, 'assets', 'balsons-logo.png');
+if (fs.existsSync(logoPath)) {
+  const logoDataUri = 'data:image/png;base64,' + fs.readFileSync(logoPath).toString('base64');
+  indexHtml = indexHtml.replace(/\.\/assets\/balsons-logo\.png/g, logoDataUri);
+}
 
 fs.writeFileSync(path.join(gasDir, 'ui_styles.html'), '<style>\n' + styles + '\n</style>\n');
 fs.writeFileSync(
@@ -34,4 +42,4 @@ indexHtml = indexHtml
   .replace('<script src="./app.js"></script>', "<?!= include('ui_scripts'); ?>");
 
 fs.writeFileSync(path.join(gasDir, 'ui_index.html'), indexHtml);
-console.log('Synced app/ -> gas/ui_index.html, ui_styles.html, ui_scripts.html');
+console.log('Synced app/ (with official BALSONS logo) -> gas/ui_index.html, ui_styles.html, ui_scripts.html');

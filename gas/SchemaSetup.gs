@@ -83,7 +83,7 @@ function setupEnvironment(options) {
       sheet.getRange(1, 1, 1, headers.length).setValues([headers]);
       sheet.setFrozenRows(1);
       sheet.getRange(1, 1, 1, headers.length)
-        .setBackground('#0F3D6E')
+        .setBackground('#006B7F')
         .setFontColor('#FFFFFF')
         .setFontWeight('bold');
     } else {
