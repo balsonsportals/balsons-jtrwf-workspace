@@ -1,0 +1,14 @@
+.git/**
+.clasprc.json
+.clasp*
+.gitignore
+docs/**
+mock/**
+tests/**
+scripts/**
+app/**
+BALSONS_JTRWF_AG_REFERENCE-2/**
+BALSONS_JTRWF_FINAL_HANDOVER_CHECKLISTS/**
+**/*.md
+**/desktop.ini
+node_modules/**

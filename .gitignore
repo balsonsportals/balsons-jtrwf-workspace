@@ -5,11 +5,14 @@ Thumbs.db
 
 # Credentials & local auth tokens (never commit per security spec)
 .clasprc.json
+.clasp.json
+.clasp.*.json
 .env
 .env.*
 *.pem
 *.key
 
-# Dependencies & logs
+# Dependencies, logs & local distribution archives
 node_modules/
 *.log
+*.zip

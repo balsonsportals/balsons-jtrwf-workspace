@@ -1,0 +1,105 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>BALSONS JTRWF | Internal Operations Workspace</title>
+  <?!= include('ui_styles'); ?>
+</head>
+<body>
+  <!-- Individual Sign-In View (shown if native Google session is unavailable or in Mock mode) -->
+  <div id="loginView" class="login-shell hidden">
+    <div class="login-card">
+      <div style="background:#0F3D6E;padding:12px 14px;border-radius:8px;margin-bottom:16px;display:flex;align-items:center;justify-content:space-between;">
+        <div style="color:#fff;font-weight:800;font-size:17px;letter-spacing:1px;">BALSONS <span style="background:#2A6FB8;padding:2px 7px;border-radius:4px;font-size:11px;margin-left:6px;">JTRWF</span></div>
+        <span id="loginEnvPill" class="env-pill">INTERNAL</span>
+      </div>
+      <h2 style="margin:0 0 6px;color:#0F3D6E;">Individual Sign-In</h2>
+      <p style="margin:0 0 14px;color:#526075;font-size:12px;">BALSONS JTRWF internal workspace. Individual accounts only (no shared logins).</p>
+      <div id="loginAlert"></div>
+      <form id="loginForm" class="form-grid" style="grid-template-columns:1fr;">
+        <div class="field">
+          <label for="loginEmail">Individual Email *</label>
+          <input id="loginEmail" type="email" required placeholder="name@balsons..." autocomplete="username" />
+        </div>
+        <div class="field">
+          <label for="loginPasscode">Personal Passcode *</label>
+          <input id="loginPasscode" type="password" required placeholder="Enter personal passcode" autocomplete="current-password" />
+        </div>
+        <button type="submit" class="btn btn-primary" style="width:100%;">Sign In to JTRWF Workspace</button>
+      </form>
+      <div id="loginMockHint" class="hidden" style="margin-top:14px;padding:10px;background:#F5F7FA;border-radius:6px;font-size:12px;color:#526075;">
+        <strong>Local Mock Mode:</strong> Owner default <code>balsonsportals@gmail.com</code> / <code>Balsons@2026</code>
+      </div>
+    </div>
+  </div>
+
+  <!-- Authenticated Application Shell -->
+  <div id="appShell" class="hidden">
+    <header class="topbar">
+      <button id="navToggleBtn" class="topbar-toggle" type="button" title="Toggle navigation">☰</button>
+      <div class="brand-lockup">
+        <strong style="font-size:16px;letter-spacing:1px;">BALSONS</strong>
+        <span class="brand-badge">JTRWF</span>
+      </div>
+      <div class="global-search">
+        <input id="globalSearchInput" type="search" placeholder="Search EMP, GATE, PASS, STK, EQP, PERMIT..." />
+        <div id="globalSearchDropdown" class="search-dropdown hidden"></div>
+      </div>
+      <div class="topbar-right">
+        <span id="envModeBadge" class="env-pill">PROD</span>
+        <span id="connStatusPill" class="conn-pill">● Online</span>
+        <div class="user-chip">
+          <span id="userLabel"></span>
+          <button id="signOutBtn" class="btn btn-sm" type="button">Sign Out</button>
+        </div>
+      </div>
+    </header>
+
+    <div class="shell">
+      <aside id="sidebarNav" class="sidebar">
+        <div class="nav-section">Workspace</div>
+        <button class="nav-btn active" data-route="HOME">Operations Home</button>
+        <button class="nav-btn" data-route="MY_WORKSPACE">My Workspace <span id="myWsBadge" class="badge info">0</span></button>
+        <div class="nav-section">Portals</div>
+        <button class="nav-btn" data-route="HR" data-res="employees">1. HR &amp; Manpower</button>
+        <button class="nav-btn" data-route="GATE" data-res="gate_movements">2. Gate Entry Register</button>
+        <button class="nav-btn" data-route="STORES" data-res="store_items">3. Stores</button>
+        <button class="nav-btn" data-route="EQUIPMENT" data-res="equipment">4. Tools &amp; Equipment</button>
+        <button class="nav-btn" data-route="HSE" data-res="hse_records">5. HSE</button>
+        <button class="nav-btn" data-route="ADMIN" data-res="users">6. Administration</button>
+      </aside>
+
+      <main class="main-area">
+        <div id="breadcrumb" class="breadcrumb">BALSONS JTRWF &gt; Operations Home</div>
+        <div id="globalAlert"></div>
+        <div id="gateOfflineBanner" class="banner warn hidden">
+          <span id="gateOfflineText">OFFLINE MODE</span>
+          <button id="syncNowBannerBtn" class="btn btn-sm btn-primary" type="button">Sync Now</button>
+        </div>
+        <section id="viewContainer"></section>
+      </main>
+    </div>
+
+    <div class="mobile-bar">
+      <button type="button" data-quick-route="GATE">Gate Entry</button>
+      <button type="button" data-quick-route="STORES">Stores</button>
+      <button type="button" data-quick-route="EQUIPMENT">Equipment</button>
+      <button type="button" data-quick-route="HSE">HSE Photo</button>
+    </div>
+  </div>
+
+  <!-- Slide-over Detail Drawer -->
+  <div id="drawerBackdrop" class="drawer-backdrop hidden">
+    <div class="drawer">
+      <div class="drawer-header">
+        <strong id="drawerTitle">Details</strong>
+        <button id="drawerCloseBtn" class="btn btn-sm" type="button">✕ Close</button>
+      </div>
+      <div id="drawerBody" class="drawer-body"></div>
+    </div>
+  </div>
+
+  <?!= include('ui_scripts'); ?>
+</body>
+</html>
