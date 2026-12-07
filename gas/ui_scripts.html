@@ -270,7 +270,8 @@
 <script>
 /**
  * app/components.js
- * Shared UI helpers: status badges, tables, image compression (<= 1 MB), CSV download, detail drawer.
+ * Shared UI helpers: status badges, branded hero banners, tables, image compression (<= 1 MB),
+ * CSV download, detail drawer, and in-app reason/confirmation drawer (replaces browser prompt).
  */
 (function (global) {
   'use strict';
@@ -294,6 +295,13 @@
       cls = 'err';
     }
     return '<span class="badge ' + cls + '">' + esc(s || 'N/A') + '</span>';
+  }
+
+  function portalHero(title, subtitle, actionsHtml) {
+    return '<div class="portal-hero">' +
+      '<div><h1>' + esc(title) + '</h1><p>' + esc(subtitle) + '</p></div>' +
+      '<div class="btn-row">' + (actionsHtml || '') + '</div>' +
+      '</div>';
   }
 
   function renderTable(columns, rows, options) {
@@ -320,9 +328,6 @@
     return html;
   }
 
-  /**
-   * Client-side photo compression via canvas (max 1280px edge, JPEG 0.75 quality) to conserve Drive quota.
-   */
   function readAndCompressFile(file) {
     return new Promise(function (resolve, reject) {
       const mime = String(file.type || '').toLowerCase();
@@ -398,14 +403,49 @@
     document.getElementById('drawerBackdrop').classList.add('hidden');
   }
 
+  /**
+   * Branded in-app reason / confirmation drawer (replaces native browser prompt/confirm).
+   */
+  function openReasonDrawer(opts) {
+    const o = opts || {};
+    let html = '<p style="font-size:13px;color:#52627A;margin-top:0;">' + esc(o.description || 'Please confirm this action.') + '</p>';
+    html += '<form id="reasonDrawerForm" class="form-grid" style="grid-template-columns:1fr;">';
+    if (o.selectOptions && o.selectOptions.length) {
+      html += '<div class="field"><label>' + esc(o.selectLabel || 'Action *') + '</label><select name="actionChoice">';
+      o.selectOptions.forEach(function (opt) {
+        html += '<option value="' + esc(opt.value) + '">' + esc(opt.label) + '</option>';
+      });
+      html += '</select></div>';
+    }
+    html += '<div class="field"><label>' + esc(o.reasonLabel || 'Mandatory Reason / Comments *') + '</label>' +
+      '<textarea name="reasonText" rows="3" required placeholder="' + esc(o.placeholder || 'Enter audited reason...') + '"></textarea></div>';
+    html += '<div class="btn-row"><button class="btn ' + (o.danger ? 'btn-danger' : 'btn-primary') + '" type="submit">' + esc(o.submitLabel || 'Confirm') + '</button>' +
+      '<button class="btn" type="button" id="cancelReasonBtn">Cancel</button></div></form>';
+
+    openDrawer(o.title || 'Confirm Action', html, function (body) {
+      body.querySelector('#cancelReasonBtn').addEventListener('click', closeDrawer);
+      body.querySelector('#reasonDrawerForm').addEventListener('submit', function (e) {
+        e.preventDefault();
+        const fd = new FormData(e.target);
+        const reasonText = String(fd.get('reasonText') || '').trim();
+        if (!reasonText) return;
+        const choice = fd.get('actionChoice') || null;
+        closeDrawer();
+        if (typeof o.onSubmit === 'function') o.onSubmit(reasonText, choice);
+      });
+    });
+  }
+
   global.BalsonsUI = {
     esc: esc,
     statusBadge: statusBadge,
+    portalHero: portalHero,
     renderTable: renderTable,
     readAndCompressFile: readAndCompressFile,
     downloadBase64File: downloadBase64File,
     openDrawer: openDrawer,
-    closeDrawer: closeDrawer
+    closeDrawer: closeDrawer,
+    openReasonDrawer: openReasonDrawer
   };
 })(typeof window !== 'undefined' ? window : globalThis);
 
@@ -413,7 +453,8 @@
 <script>
 /**
  * app/app.js
- * BALSONS JTRWF Workspace Controller covering Operations Home, My Workspace, and all 6 Portals.
+ * BALSONS JTRWF Branded Workspace Controller:
+ * Operations Home, My Workspace, and all 6 Departmental Portals.
  */
 (function (global) {
   'use strict';
@@ -464,6 +505,24 @@
       const lbl = typeof it === 'string' ? it : it[labelKey];
       return '<option value="' + UI.esc(v) + '"' + (v === selectedVal ? ' selected' : '') + '>' + UI.esc(lbl) + '</option>';
     }).join('');
+  }
+
+  function startIstClock() {
+    const update = function () {
+      const box = el('istClock');
+      if (!box) return;
+      try {
+        box.textContent = new Intl.DateTimeFormat('en-IN', {
+          timeZone: 'Asia/Kolkata',
+          day: '2-digit', month: 'short', year: 'numeric',
+          hour: '2-digit', minute: '2-digit', hour12: true
+        }).format(new Date()) + ' IST';
+      } catch (e) {
+        box.textContent = new Date().toLocaleString();
+      }
+    };
+    update();
+    setInterval(update, 30000);
   }
 
   function updateConnectivityUi() {
@@ -529,9 +588,7 @@
                 return Offline.saveRefSnapshot(snapRes.data);
               }).catch(function () {});
             }
-          }).then(function () {
-            return refreshOfflineMeta();
-          }).then(function () {
+          }).then(refreshOfflineMeta).then(function () {
             showAlert('Offline batch synchronized (' + results.length + ' item(s) processed).', 'ok');
             if (State.route === 'GATE') renderCurrentRoute();
           });
@@ -561,9 +618,35 @@
     });
   }
 
+  function openChangePasscodeDrawer(isMandatory) {
+    UI.openDrawer(isMandatory ? 'Set Your Personal Passcode' : 'Change Personal Passcode',
+      '<p style="font-size:13px;color:#52627A;margin-top:0;">' +
+      (isMandatory
+        ? 'You signed in with a one-time temporary passcode. Please set your permanent personal passcode (minimum 8 characters).'
+        : 'Update your individual BALSONS JTRWF passcode (minimum 8 characters).') + '</p>' +
+      '<form id="changePassForm" class="form-grid" style="grid-template-columns:1fr;">' +
+      '<div class="field"><label>Current Passcode *</label><input name="currentPasscode" type="password" required /></div>' +
+      '<div class="field"><label>New Personal Passcode (min 8 chars) *</label><input name="newPasscode" type="password" minlength="8" required /></div>' +
+      '<button class="btn btn-primary" type="submit">Update Personal Passcode</button></form>',
+      function () {
+        el('changePassForm').addEventListener('submit', function (ev) {
+          ev.preventDefault();
+          const fd = new FormData(ev.target);
+          Api.call('auth.changePasscode', {
+            currentPasscode: fd.get('currentPasscode'),
+            newPasscode: fd.get('newPasscode')
+          }).then(function () {
+            UI.closeDrawer();
+            showAlert('Personal passcode updated successfully.', 'ok');
+          }).catch(function (err) { showAlert(err.message, 'err'); });
+        });
+      });
+  }
+
   // ---- Bootstrap & Login ----
   function boot() {
     bindGlobalEvents();
+    startIstClock();
     Offline.requestPersistence();
     refreshOfflineMeta();
 
@@ -582,9 +665,13 @@
     el('loginView').classList.add('hidden');
     el('appShell').classList.remove('hidden');
     el('userLabel').textContent = ctx.user.full_name + ' (' + ctx.user.role_code + ')';
-    el('envModeBadge').textContent = ctx.envMode || 'PROD';
 
-    // Filter navigation by role permissions
+    const env = String(ctx.envMode || 'PROD').toUpperCase();
+    const badge = el('envModeBadge');
+    badge.textContent = env;
+    badge.classList.remove('prod', 'test');
+    badge.classList.add(env === 'PROD' ? 'prod' : 'test');
+
     document.querySelectorAll('#sidebarNav .nav-btn[data-res]').forEach(function (btn) {
       const res = btn.getAttribute('data-res');
       const allowed = canPerm(res, 'READ') || (res === 'employees' && canPerm('employees', 'READ_CLEARANCE'));
@@ -617,29 +704,15 @@
         showAlert('', 'info', 'loginAlert');
         onAuthenticated(res.data.context);
         if (res.data.mustChangePasscode) {
-          UI.openDrawer('Set Your Personal Passcode',
-            '<p style="font-size:13px;color:#526075;">You signed in with a one-time temporary passcode. Please set your permanent personal passcode (minimum 8 characters).</p>' +
-            '<form id="forceChangePassForm" class="form-grid" style="grid-template-columns:1fr;">' +
-            '<div class="field"><label>Current Temporary Passcode *</label><input name="currentPasscode" type="password" required /></div>' +
-            '<div class="field"><label>New Personal Passcode (min 8 chars) *</label><input name="newPasscode" type="password" minlength="8" required /></div>' +
-            '<button class="btn btn-primary" type="submit">Update Personal Passcode</button></form>',
-            function () {
-              el('forceChangePassForm').addEventListener('submit', function (ev) {
-                ev.preventDefault();
-                const fd = new FormData(ev.target);
-                Api.call('auth.changePasscode', {
-                  currentPasscode: fd.get('currentPasscode'),
-                  newPasscode: fd.get('newPasscode')
-                }).then(function () {
-                  UI.closeDrawer();
-                  showAlert('Personal passcode updated successfully.', 'ok');
-                }).catch(function (err) { showAlert(err.message, 'err'); });
-              });
-            });
+          openChangePasscodeDrawer(true);
         }
       }).catch(function (err) {
         showAlert(err.message || 'Sign-in failed', 'err', 'loginAlert');
       });
+    });
+
+    el('changePassTopBtn').addEventListener('click', function () {
+      openChangePasscodeDrawer(false);
     });
 
     el('signOutBtn').addEventListener('click', function () {
@@ -696,6 +769,12 @@
       }, 250);
     });
 
+    document.addEventListener('click', function (evt) {
+      if (!evt.target.closest('.global-search')) {
+        gsDrop.classList.add('hidden');
+      }
+    });
+
     global.addEventListener('online', function () {
       State.online = true;
       updateConnectivityUi();
@@ -714,14 +793,24 @@
     document.querySelectorAll('#sidebarNav .nav-btn').forEach(function (b) {
       b.classList.toggle('active', b.getAttribute('data-route') === route);
     });
-    el('breadcrumb').textContent = 'BALSONS JTRWF > ' + route.replace('_', ' ');
+    const labels = {
+      HOME: 'Operations Home',
+      MY_WORKSPACE: 'My Workspace',
+      HR: '1. HR & Manpower',
+      GATE: '2. Gate Entry Register',
+      STORES: '3. Stores',
+      EQUIPMENT: '4. Tools & Equipment',
+      HSE: '5. HSE',
+      ADMIN: '6. Administration'
+    };
+    el('breadcrumb').textContent = 'BALSONS JTRWF > ' + (labels[route] || route);
     showAlert('');
     renderCurrentRoute();
   }
 
   function renderCurrentRoute() {
     const view = el('viewContainer');
-    view.innerHTML = '<div class="card">Loading...</div>';
+    view.innerHTML = '<div class="card">Loading BALSONS JTRWF workspace...</div>';
     switch (State.route) {
       case 'HOME': return renderHome(view);
       case 'MY_WORKSPACE': return renderMyWorkspace(view);
@@ -808,37 +897,65 @@
       const k = res.data.kpis || {};
       const q = res.data.attentionQueue || [];
       const cards = [
-        { key: 'activeManpower', label: 'Active Manpower', route: 'HR' },
-        { key: 'insideSiteNow', label: 'Inside Site Now', route: 'GATE' },
-        { key: 'openGateMovements', label: 'Open Gate Movements', route: 'GATE' },
-        { key: 'receiptsAwaitingVerification', label: 'Receipts Awaiting Stores', route: 'STORES' },
-        { key: 'lowStockItems', label: 'Low-Stock Items', route: 'STORES' },
-        { key: 'issuedEquipment', label: 'Issued Equipment', route: 'EQUIPMENT' },
-        { key: 'overdueReturns', label: 'Overdue Returns', route: 'EQUIPMENT' },
-        { key: 'expiringCredentials', label: 'Expiring Credentials', route: 'HR' },
-        { key: 'activeClientPermits', label: 'Active Client Permits', route: 'HSE' },
-        { key: 'hseAttention', label: 'HSE Attention', route: 'HSE' },
-        { key: 'syncAlerts', label: 'Sync Alerts', route: 'ADMIN' }
+        { key: 'activeManpower', label: 'Active Manpower', route: 'HR', tone: '' },
+        { key: 'insideSiteNow', label: 'Inside Site Now', route: 'GATE', tone: 'tone-ok' },
+        { key: 'openGateMovements', label: 'Open Gate Movements', route: 'GATE', tone: '' },
+        { key: 'receiptsAwaitingVerification', label: 'Receipts Awaiting Stores', route: 'STORES', tone: 'tone-warn' },
+        { key: 'lowStockItems', label: 'Low-Stock Items', route: 'STORES', tone: 'tone-warn' },
+        { key: 'issuedEquipment', label: 'Issued Equipment', route: 'EQUIPMENT', tone: '' },
+        { key: 'overdueReturns', label: 'Overdue Returns', route: 'EQUIPMENT', tone: 'tone-err' },
+        { key: 'expiringCredentials', label: 'Expiring Credentials', route: 'HR', tone: 'tone-warn' },
+        { key: 'activeClientPermits', label: 'Active Client Permits', route: 'HSE', tone: 'tone-ok' },
+        { key: 'hseAttention', label: 'HSE Attention', route: 'HSE', tone: 'tone-warn' },
+        { key: 'syncAlerts', label: 'Sync Alerts', route: 'ADMIN', tone: 'tone-err' }
       ].filter(function (c) { return k[c.key] !== undefined; });
 
-      let html = '<div class="page-header"><h1>Operations Home</h1><button class="btn" id="refreshHomeBtn">↻ Refresh</button></div>';
+      let html = UI.portalHero(
+        'BALSONS JTRWF Operations Command Center',
+        'Welcome, ' + State.ctx.user.full_name + ' (' + State.ctx.user.role_code + ') — Live operational status across permitted registers.',
+        '<button class="btn" id="printHomeBtn">Print View</button><button class="btn btn-primary" id="refreshHomeBtn">↻ Refresh</button>'
+      );
+
       html += '<div class="kpi-grid">' + cards.map(function (c) {
-        return '<div class="kpi-card" data-nav="' + c.route + '"><div class="kpi-label">' + UI.esc(c.label) + '</div><div class="kpi-val">' + UI.esc(k[c.key]) + '</div></div>';
+        return '<div class="kpi-card ' + c.tone + '" data-nav="' + c.route + '">' +
+          '<div class="kpi-label">' + UI.esc(c.label) + '</div>' +
+          '<div class="kpi-val">' + UI.esc(k[c.key]) + '</div>' +
+          '<div class="kpi-hint">Open register →</div>' +
+          '</div>';
       }).join('') + '</div>';
 
-      html += '<div class="card"><h2>Attention Queue</h2>' + UI.renderTable([
-        { label: 'Type', key: 'type' },
-        { label: 'Portal', render: function (r) { return UI.statusBadge(r.portal); } },
-        { label: 'Record', key: 'title' },
-        { label: 'Detail', key: 'detail' },
-        { label: 'Status', render: function (r) { return UI.statusBadge(r.status); } }
-      ], q, {
-        emptyText: 'All operational queues are clear. Registers start empty at launch.',
-        actionsHtml: function (r) { return '<button class="btn btn-sm" data-nav="' + UI.esc(r.portal) + '">Open</button>'; }
-      }) + '</div>';
+      const quickActions = [
+        { label: 'Record Gate Entry / Exit', route: 'GATE', res: 'gate_movements', act: 'CREATE' },
+        { label: 'Verify Stores Material Receipt', route: 'STORES', res: 'stock_transactions', act: 'CREATE' },
+        { label: 'Issue / Move Tools & Equipment', route: 'EQUIPMENT', res: 'custody_movements', act: 'CREATE' },
+        { label: 'Onboard Employee / Reconcile Attendance', route: 'HR', res: 'employees', act: 'CREATE' },
+        { label: 'Log Client Permit Reference / Inspection', route: 'HSE', res: 'client_permits', act: 'CREATE' },
+        { label: 'Manage Users, Audit & Backups', route: 'ADMIN', res: 'users', act: 'READ' }
+      ].filter(function (qa) { return canPerm(qa.res, qa.act); });
+
+      html += '<div class="home-split">';
+      html += '<div class="card"><div class="card-head"><h2>Attention Queue</h2><span class="badge info">' + q.length + ' items</span></div>' +
+        UI.renderTable([
+          { label: 'Type', key: 'type' },
+          { label: 'Portal', render: function (r) { return UI.statusBadge(r.portal); } },
+          { label: 'Record', key: 'title' },
+          { label: 'Detail', key: 'detail' },
+          { label: 'Status', render: function (r) { return UI.statusBadge(r.status); } }
+        ], q, {
+          emptyText: 'All operational queues are clear. Registers start empty at launch.',
+          actionsHtml: function (r) { return '<button class="btn btn-sm" data-nav="' + UI.esc(r.portal) + '">Open</button>'; }
+        }) + '</div>';
+
+      html += '<div class="card"><h2>Quick Actions</h2><div class="quick-action-grid">' +
+        quickActions.map(function (qa) {
+          return '<button class="quick-action-btn" data-nav="' + qa.route + '"><span>' + UI.esc(qa.label) + '</span><span>→</span></button>';
+        }).join('') +
+        '<button class="quick-action-btn" data-nav="MY_WORKSPACE"><span>View My Pending Approvals &amp; Tasks</span><span>→</span></button>' +
+        '</div></div></div>';
 
       view.innerHTML = html;
       el('refreshHomeBtn').addEventListener('click', function () { renderHome(view); });
+      el('printHomeBtn').addEventListener('click', function () { global.print(); });
       view.querySelectorAll('[data-nav]').forEach(function (elBtn) {
         elBtn.addEventListener('click', function () { navigate(elBtn.getAttribute('data-nav')); });
       });
@@ -851,8 +968,9 @@
   function renderMyWorkspace(view) {
     Api.call('home.getMyWorkspace', {}).then(function (res) {
       const d = res.data;
-      let html = '<div class="page-header"><h1>My Workspace</h1></div>';
-      html += '<div class="card"><h2>Pending Approvals (' + d.pendingApprovals.length + ')</h2>' + UI.renderTable([
+      let html = UI.portalHero('My Workspace', 'Assigned outward approvals, overdue equipment returns, and offline sync alerts.');
+
+      html += '<div class="card"><div class="card-head"><h2>Pending Approvals (' + d.pendingApprovals.length + ')</h2></div>' + UI.renderTable([
         { label: 'Approval ID', key: 'approval_id' },
         { label: 'Tier', key: 'tier' },
         { label: 'Pass ID', render: function (r) { return UI.esc(r.pass ? r.pass.pass_id : r.target_id); } },
@@ -884,17 +1002,24 @@
       view.querySelectorAll('[data-apr-ok]').forEach(function (b) {
         b.addEventListener('click', function () {
           Api.call('approvals.decide', { approval_id: b.getAttribute('data-apr-ok'), decision: 'APPROVED' })
-            .then(function () { showAlert('Approved.', 'ok'); renderMyWorkspace(view); })
+            .then(function () { showAlert('Approval granted.', 'ok'); renderMyWorkspace(view); })
             .catch(function (e) { showAlert(e.message, 'err'); });
         });
       });
       view.querySelectorAll('[data-apr-rej]').forEach(function (b) {
         b.addEventListener('click', function () {
-          const reason = global.prompt('Enter mandatory rejection reason:');
-          if (!reason) return;
-          Api.call('approvals.decide', { approval_id: b.getAttribute('data-apr-rej'), decision: 'REJECTED', comments: reason })
-            .then(function () { showAlert('Rejected.', 'ok'); renderMyWorkspace(view); })
-            .catch(function (e) { showAlert(e.message, 'err'); });
+          const aid = b.getAttribute('data-apr-rej');
+          UI.openReasonDrawer({
+            title: 'Reject Approval ' + aid,
+            description: 'Rejection comments are mandatory and recorded in the BALSONS audit trail.',
+            submitLabel: 'Confirm Rejection',
+            danger: true,
+            onSubmit: function (comments) {
+              Api.call('approvals.decide', { approval_id: aid, decision: 'REJECTED', comments: comments })
+                .then(function () { showAlert('Approval rejected.', 'warn'); renderMyWorkspace(view); })
+                .catch(function (e) { showAlert(e.message, 'err'); });
+            }
+          });
         });
       });
     });
@@ -903,15 +1028,17 @@
   // ---- Portal 1: HR & Manpower ----
   function renderHrPortal(view) {
     const tab = State.subTab.HR || 'EMPLOYEES';
-    let html = '<div class="page-header"><h1>HR &amp; Manpower</h1><div class="btn-row">';
-    if (canPerm('employees', 'EXPORT')) html += '<button class="btn" id="hrExportBtn">Export CSV</button>';
-    html += '</div></div>';
+    let actions = '<button class="btn" id="hrPrintBtn">Print</button>';
+    if (canPerm('employees', 'EXPORT')) actions += '<button class="btn btn-primary" id="hrExportBtn">Export CSV</button>';
+    let html = UI.portalHero('Portal 1 — HR & Manpower', 'Employee onboarding, deployments, supervisor roll call, and Gate vs. Roll Call attendance reconciliation.', actions);
+
     html += '<div class="tabs">' +
       '<button class="tab-btn ' + (tab === 'EMPLOYEES' ? 'active' : '') + '" data-hr-tab="EMPLOYEES">Employee Master</button>' +
       '<button class="tab-btn ' + (tab === 'SHIFTS' ? 'active' : '') + '" data-hr-tab="SHIFTS">Shifts &amp; Roll Call</button>' +
       '<button class="tab-btn ' + (tab === 'RECON' ? 'active' : '') + '" data-hr-tab="RECON">Gate vs Roll Call Reconciliation</button>' +
       '</div><div id="hrBody"></div>';
     view.innerHTML = html;
+    el('hrPrintBtn').addEventListener('click', function () { global.print(); });
     if (el('hrExportBtn')) el('hrExportBtn').addEventListener('click', function () { exportBtnHandler('employees', 'CSV'); });
     view.querySelectorAll('[data-hr-tab]').forEach(function (b) {
       b.addEventListener('click', function () { State.subTab.HR = b.getAttribute('data-hr-tab'); renderHrPortal(view); });
@@ -919,11 +1046,12 @@
 
     const body = el('hrBody');
     if (tab === 'EMPLOYEES') {
-      Api.call('hr.listEmployees', { page: 1, pageSize: 100 }).then(function (res) {
+      const searchVal = State.filters.HR_SEARCH || '';
+      Api.call('hr.listEmployees', { page: 1, pageSize: 100, search: searchVal }).then(function (res) {
         const emps = res.data.rows || [];
         let h = '';
         if (canPerm('employees', 'CREATE')) {
-          h += '<form id="hrEmpForm" class="card"><h3>Add Employee</h3><div class="form-grid">' +
+          h += '<form id="hrEmpForm" class="card"><h3>Onboard Employee</h3><div class="form-grid">' +
             '<div class="field"><label>Employee Code *</label><input name="employee_code" required placeholder="BSL-001" /></div>' +
             '<div class="field"><label>Full Name *</label><input name="full_name" required /></div>' +
             '<div class="field"><label>Mobile *</label><input name="mobile" required /></div>' +
@@ -934,25 +1062,31 @@
             '<div class="field"><label>Deployment Area</label><input name="deployment_area" /></div>' +
             '</div><div class="btn-row" style="margin-top:10px;"><button class="btn btn-primary" type="submit">Create Employee</button></div></form>';
         }
-        h += '<div class="card"><h3>Employees (' + emps.length + ')</h3>' + UI.renderTable([
-          { label: 'ID', key: 'employee_id' },
-          { label: 'Code', key: 'employee_code' },
-          { label: 'Name', key: 'full_name' },
-          { label: 'Dept', key: 'department_code' },
-          { label: 'Induction', render: function (r) { return UI.statusBadge(r.induction_status); } },
-          { label: 'Status', render: function (r) { return UI.statusBadge(r.status); } }
-        ], emps, {
-          actionsHtml: function (r) {
-            let btns = '<button class="btn btn-sm" data-att-emp="' + UI.esc(r.employee_id) + '">Docs</button>';
-            if (canPerm('employees', 'UPDATE')) {
-              const nextSt = r.status === 'ACTIVE' ? 'INACTIVE' : 'ACTIVE';
-              btns += ' <button class="btn btn-sm" data-toggle-emp="' + UI.esc(r.employee_id) + '" data-next="' + nextSt + '">' + (nextSt === 'INACTIVE' ? 'Deactivate' : 'Activate') + '</button>';
+        h += '<div class="card"><div class="card-head"><h3>Employees (' + emps.length + ')</h3>' +
+          '<div class="filter-bar"><input id="hrSearchBox" type="search" placeholder="Filter by ID, code, name..." value="' + UI.esc(searchVal) + '" /><button class="btn btn-sm" id="hrSearchBtn" type="button">Filter</button></div></div>' +
+          UI.renderTable([
+            { label: 'ID', key: 'employee_id' },
+            { label: 'Code', key: 'employee_code' },
+            { label: 'Name', key: 'full_name' },
+            { label: 'Dept', key: 'department_code' },
+            { label: 'Induction', render: function (r) { return UI.statusBadge(r.induction_status); } },
+            { label: 'Status', render: function (r) { return UI.statusBadge(r.status); } }
+          ], emps, {
+            actionsHtml: function (r) {
+              let btns = '<button class="btn btn-sm" data-att-emp="' + UI.esc(r.employee_id) + '">Docs</button>';
+              if (canPerm('employees', 'UPDATE')) {
+                const nextSt = r.status === 'ACTIVE' ? 'INACTIVE' : 'ACTIVE';
+                btns += ' <button class="btn btn-sm" data-toggle-emp="' + UI.esc(r.employee_id) + '" data-next="' + nextSt + '">' + (nextSt === 'INACTIVE' ? 'Deactivate' : 'Activate') + '</button>';
+              }
+              return btns;
             }
-            return btns;
-          }
-        }) + '</div>';
+          }) + '</div>';
         body.innerHTML = h;
 
+        el('hrSearchBtn').addEventListener('click', function () {
+          State.filters.HR_SEARCH = el('hrSearchBox').value.trim();
+          renderHrPortal(view);
+        });
         if (el('hrEmpForm')) {
           el('hrEmpForm').addEventListener('submit', function (e) {
             e.preventDefault();
@@ -970,12 +1104,25 @@
         });
         body.querySelectorAll('[data-toggle-emp]').forEach(function (b) {
           b.addEventListener('click', function () {
+            const empId = b.getAttribute('data-toggle-emp');
             const next = b.getAttribute('data-next');
-            const reason = next === 'INACTIVE' ? global.prompt('Reason for deactivation:') : 'Reactivated';
-            if (next === 'INACTIVE' && !reason) return;
-            Api.call('hr.setEmployeeStatus', { employee_id: b.getAttribute('data-toggle-emp'), status: next, reason: reason })
-              .then(function () { showAlert('Employee status updated.', 'ok'); renderHrPortal(view); })
-              .catch(function (err) { showAlert(err.message, 'err'); });
+            if (next === 'ACTIVE') {
+              Api.call('hr.setEmployeeStatus', { employee_id: empId, status: 'ACTIVE', reason: 'Reactivated by HR' })
+                .then(function () { showAlert('Employee activated.', 'ok'); renderHrPortal(view); })
+                .catch(function (err) { showAlert(err.message, 'err'); });
+              return;
+            }
+            UI.openReasonDrawer({
+              title: 'Deactivate Employee ' + empId,
+              description: 'Inactive employees cannot be assigned new shifts or roll call entries.',
+              submitLabel: 'Confirm Deactivation',
+              danger: true,
+              onSubmit: function (reason) {
+                Api.call('hr.setEmployeeStatus', { employee_id: empId, status: 'INACTIVE', reason: reason })
+                  .then(function () { showAlert('Employee deactivated.', 'warn'); renderHrPortal(view); })
+                  .catch(function (err) { showAlert(err.message, 'err'); });
+              }
+            });
           });
         });
       });
@@ -1014,8 +1161,7 @@
 
         el('shiftForm').addEventListener('submit', function (e) {
           e.preventDefault();
-          const fd = new FormData(e.target);
-          const p = {}; fd.forEach(function (v, k) { p[k] = v; });
+          const p = {}; new FormData(e.target).forEach(function (v, k) { p[k] = v; });
           Api.call('hr.saveShift', p).then(function (r) {
             State.ctx.shifts.push(r.data.shift);
             showAlert('Shift added.', 'ok');
@@ -1065,18 +1211,24 @@
         });
         body.querySelectorAll('[data-fix-recon]').forEach(function (b) {
           b.addEventListener('click', function () {
-            const reason = global.prompt('Mandatory correction reason:');
-            if (!reason) return;
-            Api.call('hr.resolveAttendanceException', { recon_id: b.getAttribute('data-fix-recon'), correction_reason: reason })
-              .then(function () { showAlert('Discrepancy resolved & audited.', 'ok'); renderHrPortal(view); })
-              .catch(function (err) { showAlert(err.message, 'err'); });
+            const reconId = b.getAttribute('data-fix-recon');
+            UI.openReasonDrawer({
+              title: 'Resolve Attendance Discrepancy ' + reconId,
+              description: 'Attendance corrections require a mandatory audit reason.',
+              submitLabel: 'Save Verification',
+              onSubmit: function (reason) {
+                Api.call('hr.resolveAttendanceException', { recon_id: reconId, correction_reason: reason })
+                  .then(function () { showAlert('Discrepancy resolved & audited.', 'ok'); renderHrPortal(view); })
+                  .catch(function (err) { showAlert(err.message, 'err'); });
+              }
+            });
           });
         });
       });
     }
   }
 
-  // ---- Portal 2: Gate Entry Register (Online + Offline Queue) ----
+  // ---- Portal 2: Gate Entry Register ----
   function renderGatePortal(view) {
     const tab = State.subTab.GATE || 'CAPTURE';
     const gateLocs = listOptions('GATE_LOCATION');
@@ -1088,15 +1240,12 @@
         : Promise.resolve((State.cachedSnapshot && State.cachedSnapshot.approvedPasses) || []),
       Offline.listPendingTx().catch(function () { return []; })
     ]).then(function (allRes) {
-      const movements = allRes[0];
-      const approvedPasses = allRes[1];
-      const pendingTx = allRes[2];
+      const movements = allRes[0], approvedPasses = allRes[1], pendingTx = allRes[2];
       const cachedEmps = (State.cachedSnapshot && State.cachedSnapshot.employees) || [];
 
-      let html = '<div class="page-header"><h1>Gate Entry Register</h1><div class="btn-row">' +
-        '<button class="btn" id="gateSyncBtn">↻ Sync Queue (' + pendingTx.filter(function (t) { return t.local_status !== 'SYNCED'; }).length + ')</button>' +
-        (canPerm('gate_movements', 'EXPORT') ? '<button class="btn" id="gateExpBtn">Export CSV</button>' : '') +
-        '</div></div>';
+      let actions = '<button class="btn" id="gateSyncBtn">↻ Sync Queue (' + pendingTx.filter(function (t) { return t.local_status !== 'SYNCED'; }).length + ')</button>';
+      if (canPerm('gate_movements', 'EXPORT')) actions += '<button class="btn btn-primary" id="gateExpBtn">Export CSV</button>';
+      let html = UI.portalHero('Portal 2 — Gate Entry Register', 'Site entry/exit control, vehicle & material arrivals, approved outward pass verification, and offline sync.', actions);
 
       html += '<div class="tabs">' +
         '<button class="tab-btn ' + (tab === 'CAPTURE' ? 'active' : '') + '" data-g-tab="CAPTURE">Entry / Exit &amp; Outward Verify</button>' +
@@ -1285,9 +1434,10 @@
       Api.call('stores.listGatePasses', { pageSize: 50 }).then(function (r) { return r.data.rows || []; })
     ]).then(function (res) {
       const awaiting = res[0], items = res[1], txs = res[2], discs = res[3], passes = res[4];
-      let html = '<div class="page-header"><h1>Stores</h1><div class="btn-row">' +
-        (canPerm('store_items', 'EXPORT') ? '<button class="btn" id="storesExpBtn">Export CSV</button>' : '') +
-        '</div></div>';
+      let actions = '<button class="btn" id="storesPrintBtn">Print</button>';
+      if (canPerm('store_items', 'EXPORT')) actions += '<button class="btn btn-primary" id="storesExpBtn">Export CSV</button>';
+      let html = UI.portalHero('Portal 3 — Stores', 'Consumable stock control, Gate delivery verification, discrepancy tracking, and material outward passes.', actions);
+
       html += '<div class="tabs">' +
         '<button class="tab-btn ' + (tab === 'RECEIPTS' ? 'active' : '') + '" data-s-tab="RECEIPTS">Receipt Queue (' + awaiting.length + ')</button>' +
         '<button class="tab-btn ' + (tab === 'ITEMS' ? 'active' : '') + '" data-s-tab="ITEMS">Item Master &amp; Stock (' + items.length + ')</button>' +
@@ -1372,6 +1522,7 @@
       }
 
       view.innerHTML = html;
+      el('storesPrintBtn').addEventListener('click', function () { global.print(); });
       if (el('storesExpBtn')) el('storesExpBtn').addEventListener('click', function () { exportBtnHandler('store_items', 'CSV'); });
       view.querySelectorAll('[data-s-tab]').forEach(function (b) {
         b.addEventListener('click', function () { State.subTab.STORES = b.getAttribute('data-s-tab'); renderStoresPortal(view); });
@@ -1438,9 +1589,10 @@
       Api.call('approvals.listPending', {}).then(function (r) { return r.data.rows || []; })
     ]).then(function (res) {
       const assets = res[0], movs = res[1], approvals = res[2];
-      let html = '<div class="page-header"><h1>Tools &amp; Equipment</h1><div class="btn-row">' +
-        (canPerm('equipment', 'EXPORT') ? '<button class="btn" id="eqpExpBtn">Export CSV</button>' : '') +
-        '</div></div>';
+      let actions = '<button class="btn" id="eqpPrintBtn">Print</button>';
+      if (canPerm('equipment', 'EXPORT')) actions += '<button class="btn btn-primary" id="eqpExpBtn">Export CSV</button>';
+      let html = UI.portalHero('Portal 4 — Tools & Equipment', 'Unique immutable asset IDs, individual custody history, 1-tier & 2-tier outward approvals, and return tracking.', actions);
+
       html += '<div class="tabs">' +
         '<button class="tab-btn ' + (tab === 'ASSETS' ? 'active' : '') + '" data-e-tab="ASSETS">Unique Assets (' + assets.length + ')</button>' +
         '<button class="tab-btn ' + (tab === 'MOVEMENTS' ? 'active' : '') + '" data-e-tab="MOVEMENTS">Custody &amp; Movements (' + movs.length + ')</button>' +
@@ -1506,6 +1658,7 @@
       }
 
       view.innerHTML = html;
+      el('eqpPrintBtn').addEventListener('click', function () { global.print(); });
       if (el('eqpExpBtn')) el('eqpExpBtn').addEventListener('click', function () { exportBtnHandler('equipment', 'CSV'); });
       view.querySelectorAll('[data-e-tab]').forEach(function (b) {
         b.addEventListener('click', function () { State.subTab.EQUIPMENT = b.getAttribute('data-e-tab'); renderEquipmentPortal(view); });
@@ -1566,17 +1719,24 @@
       });
       view.querySelectorAll('[data-eq-rej]').forEach(function (b) {
         b.addEventListener('click', function () {
-          const reason = global.prompt('Mandatory rejection comments:');
-          if (!reason) return;
-          Api.call('approvals.decide', { approval_id: b.getAttribute('data-eq-rej'), decision: 'REJECTED', comments: reason })
-            .then(function () { showAlert('Rejected.', 'ok'); renderEquipmentPortal(view); })
-            .catch(function (err) { showAlert(err.message, 'err'); });
+          const aid = b.getAttribute('data-eq-rej');
+          UI.openReasonDrawer({
+            title: 'Reject Movement Approval ' + aid,
+            description: 'Rejection comments are mandatory and audited.',
+            submitLabel: 'Confirm Rejection',
+            danger: true,
+            onSubmit: function (comments) {
+              Api.call('approvals.decide', { approval_id: aid, decision: 'REJECTED', comments: comments })
+                .then(function () { showAlert('Movement rejected.', 'warn'); renderEquipmentPortal(view); })
+                .catch(function (err) { showAlert(err.message, 'err'); });
+            }
+          });
         });
       });
     });
   }
 
-  // ---- Portal 5: HSE (Client Permit References — Zero BALSONS Permit Issuance) ----
+  // ---- Portal 5: HSE ----
   function renderHsePortal(view) {
     const tab = State.subTab.HSE || 'PERMITS';
     Promise.all([
@@ -1585,9 +1745,10 @@
       Api.call('hse.listInspections', { pageSize: 100 }).then(function (r) { return r.data.rows || []; })
     ]).then(function (res) {
       const permits = res[0], records = res[1], insps = res[2];
-      let html = '<div class="page-header"><h1>HSE</h1><div class="btn-row">' +
-        (canPerm('client_permits', 'EXPORT') ? '<button class="btn" id="hseExpBtn">Export CSV</button>' : '') +
-        '</div></div>';
+      let actions = '<button class="btn" id="hsePrintBtn">Print</button>';
+      if (canPerm('client_permits', 'EXPORT')) actions += '<button class="btn btn-primary" id="hseExpBtn">Export CSV</button>';
+      let html = UI.portalHero('Portal 5 — HSE', 'Employee inductions, asset inspections & certifications, and client-issued permit references.', actions);
+
       html += '<div class="banner info">Client issues project permits. BALSONS HSE records permit references, photographs, and validity evidence only.</div>';
       html += '<div class="tabs">' +
         '<button class="tab-btn ' + (tab === 'PERMITS' ? 'active' : '') + '" data-h-tab="PERMITS">Client Permit References (' + permits.length + ')</button>' +
@@ -1655,6 +1816,7 @@
       }
 
       view.innerHTML = html;
+      el('hsePrintBtn').addEventListener('click', function () { global.print(); });
       if (el('hseExpBtn')) el('hseExpBtn').addEventListener('click', function () { exportBtnHandler('client_permits', 'CSV'); });
       view.querySelectorAll('[data-h-tab]').forEach(function (b) {
         b.addEventListener('click', function () { State.subTab.HSE = b.getAttribute('data-h-tab'); renderHsePortal(view); });
@@ -1700,10 +1862,12 @@
       Api.call('admin.getSystemHealth', {}).then(function (r) { return r.data; })
     ]).then(function (res) {
       const users = res[0], audits = res[1], syncs = res[2], backups = res[3], health = res[4];
-      let html = '<div class="page-header"><h1>Administration</h1><div class="btn-row">' +
-        '<button class="btn btn-primary" id="runBkpBtn">Run Backup Now</button>' +
-        '<button class="btn" id="audExpBtn">Export Audit CSV</button>' +
-        '</div></div>';
+      let html = UI.portalHero(
+        'Portal 6 — Administration',
+        'Individual user access control, immutable audit logs, offline sync conflict resolution, backups, and system health.',
+        '<button class="btn" id="audExpBtn">Export Audit CSV</button><button class="btn btn-primary" id="runBkpBtn">Run Backup Now</button>'
+      );
+
       html += '<div class="tabs">' +
         '<button class="tab-btn ' + (tab === 'USERS' ? 'active' : '') + '" data-a-tab="USERS">Individual Users (' + users.length + ')</button>' +
         '<button class="tab-btn ' + (tab === 'AUDIT' ? 'active' : '') + '" data-a-tab="AUDIT">Audit Log (' + audits.length + ')</button>' +
@@ -1808,11 +1972,22 @@
       view.querySelectorAll('[data-res-sync]').forEach(function (b) {
         b.addEventListener('click', function () {
           const sid = b.getAttribute('data-res-sync');
-          const notes = global.prompt('Mandatory resolution notes (ACCEPT_SERVER / MARK_VOID):');
-          if (!notes) return;
-          Api.call('admin.resolveSyncConflict', { sync_id: sid, resolution_action: 'ACCEPT_SERVER', resolution_notes: notes })
-            .then(function () { showAlert('Conflict resolved & audited.', 'ok'); renderAdminPortal(view); })
-            .catch(function (err) { showAlert(err.message, 'err'); });
+          UI.openReasonDrawer({
+            title: 'Resolve Sync Conflict ' + sid,
+            description: 'Select how to resolve this Gate synchronization conflict and enter mandatory audit notes.',
+            selectLabel: 'Resolution Action *',
+            selectOptions: [
+              { value: 'ACCEPT_SERVER', label: 'Accept Existing Server State' },
+              { value: 'APPLY_CLIENT_OVERRIDE', label: 'Apply Offline Client Record' },
+              { value: 'MARK_VOID', label: 'Mark Offline Submission Void' }
+            ],
+            submitLabel: 'Resolve Conflict',
+            onSubmit: function (notes, choice) {
+              Api.call('admin.resolveSyncConflict', { sync_id: sid, resolution_action: choice || 'ACCEPT_SERVER', resolution_notes: notes })
+                .then(function () { showAlert('Conflict resolved & audited.', 'ok'); renderAdminPortal(view); })
+                .catch(function (err) { showAlert(err.message, 'err'); });
+            }
+          });
         });
       });
     });

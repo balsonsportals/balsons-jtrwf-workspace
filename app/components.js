@@ -1,6 +1,7 @@
 /**
  * app/components.js
- * Shared UI helpers: status badges, tables, image compression (<= 1 MB), CSV download, detail drawer.
+ * Shared UI helpers: status badges, branded hero banners, tables, image compression (<= 1 MB),
+ * CSV download, detail drawer, and in-app reason/confirmation drawer (replaces browser prompt).
  */
 (function (global) {
   'use strict';
@@ -24,6 +25,13 @@
       cls = 'err';
     }
     return '<span class="badge ' + cls + '">' + esc(s || 'N/A') + '</span>';
+  }
+
+  function portalHero(title, subtitle, actionsHtml) {
+    return '<div class="portal-hero">' +
+      '<div><h1>' + esc(title) + '</h1><p>' + esc(subtitle) + '</p></div>' +
+      '<div class="btn-row">' + (actionsHtml || '') + '</div>' +
+      '</div>';
   }
 
   function renderTable(columns, rows, options) {
@@ -50,9 +58,6 @@
     return html;
   }
 
-  /**
-   * Client-side photo compression via canvas (max 1280px edge, JPEG 0.75 quality) to conserve Drive quota.
-   */
   function readAndCompressFile(file) {
     return new Promise(function (resolve, reject) {
       const mime = String(file.type || '').toLowerCase();
@@ -128,13 +133,48 @@
     document.getElementById('drawerBackdrop').classList.add('hidden');
   }
 
+  /**
+   * Branded in-app reason / confirmation drawer (replaces native browser prompt/confirm).
+   */
+  function openReasonDrawer(opts) {
+    const o = opts || {};
+    let html = '<p style="font-size:13px;color:#52627A;margin-top:0;">' + esc(o.description || 'Please confirm this action.') + '</p>';
+    html += '<form id="reasonDrawerForm" class="form-grid" style="grid-template-columns:1fr;">';
+    if (o.selectOptions && o.selectOptions.length) {
+      html += '<div class="field"><label>' + esc(o.selectLabel || 'Action *') + '</label><select name="actionChoice">';
+      o.selectOptions.forEach(function (opt) {
+        html += '<option value="' + esc(opt.value) + '">' + esc(opt.label) + '</option>';
+      });
+      html += '</select></div>';
+    }
+    html += '<div class="field"><label>' + esc(o.reasonLabel || 'Mandatory Reason / Comments *') + '</label>' +
+      '<textarea name="reasonText" rows="3" required placeholder="' + esc(o.placeholder || 'Enter audited reason...') + '"></textarea></div>';
+    html += '<div class="btn-row"><button class="btn ' + (o.danger ? 'btn-danger' : 'btn-primary') + '" type="submit">' + esc(o.submitLabel || 'Confirm') + '</button>' +
+      '<button class="btn" type="button" id="cancelReasonBtn">Cancel</button></div></form>';
+
+    openDrawer(o.title || 'Confirm Action', html, function (body) {
+      body.querySelector('#cancelReasonBtn').addEventListener('click', closeDrawer);
+      body.querySelector('#reasonDrawerForm').addEventListener('submit', function (e) {
+        e.preventDefault();
+        const fd = new FormData(e.target);
+        const reasonText = String(fd.get('reasonText') || '').trim();
+        if (!reasonText) return;
+        const choice = fd.get('actionChoice') || null;
+        closeDrawer();
+        if (typeof o.onSubmit === 'function') o.onSubmit(reasonText, choice);
+      });
+    });
+  }
+
   global.BalsonsUI = {
     esc: esc,
     statusBadge: statusBadge,
+    portalHero: portalHero,
     renderTable: renderTable,
     readAndCompressFile: readAndCompressFile,
     downloadBase64File: downloadBase64File,
     openDrawer: openDrawer,
-    closeDrawer: closeDrawer
+    closeDrawer: closeDrawer,
+    openReasonDrawer: openReasonDrawer
   };
 })(typeof window !== 'undefined' ? window : globalThis);
